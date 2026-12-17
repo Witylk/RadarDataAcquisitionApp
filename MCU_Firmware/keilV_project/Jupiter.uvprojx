@@ -10,21 +10,21 @@
       <TargetName>Jupiter</TargetName>
       <ToolsetNumber>0x4</ToolsetNumber>
       <ToolsetName>ARM-ADS</ToolsetName>
-      <pArmCC>5050106::V5.05 update 1 (build 106)::ARMCC</pArmCC>
-      <pCCUsed>5050106::V5.05 update 1 (build 106)::ARMCC</pCCUsed>
-      <uAC6>8</uAC6>
+      <pArmCC>5060960::V5.06 update 7 (build 960)::.\ARMCC</pArmCC>
+      <pCCUsed>5060960::V5.06 update 7 (build 960)::.\ARMCC</pCCUsed>
+      <uAC6>0</uAC6>
       <TargetOption>
         <TargetCommonOption>
-          <Device>ARMCM7_DP</Device>
+          <Device>ARMCM7</Device>
           <Vendor>ARM</Vendor>
-          <PackID>ARM.CMSIS.4.2.0</PackID>
-          <PackURL>http://www.keil.com/pack/</PackURL>
+          <PackID>ARM.Cortex_DFP.1.1.0</PackID>
+          <PackURL>https://www.keil.com/pack/</PackURL>
           <Cpu>IROM(0x00000000,0x80000) IRAM(0x20000000,0x20000) CPUTYPE("Cortex-M7") FPU3(DFPU) CLOCK(12000000) ESEL ELITTLE</Cpu>
           <FlashUtilSpec></FlashUtilSpec>
           <StartupFile></StartupFile>
-          <FlashDriverDll>UL2CM3(-S0 -C0 -P0 -FD20000000 -FC1000 -FN1 -FF0NEW_DEVICE -FS00 -FL080000 -FP0($$Device:ARMCM7_DP$Device\ARM\Flash\NEW_DEVICE.FLM))</FlashDriverDll>
+          <FlashDriverDll>UL2CM3(-S0 -C0 -P0 -FD20000000 -FC1000 -FN1 -FF0SKY32B750_Flash -FS00 -FL040000)</FlashDriverDll>
           <DeviceId>0</DeviceId>
-          <RegisterFile>$$Device:ARMCM7_DP$Device\ARM\ARMCM7\Include\ARMCM7_DP.h</RegisterFile>
+          <RegisterFile>$$Device:ARMCM7$Device\ARMCM7\Include\ARMCM7.h</RegisterFile>
           <MemoryEnv></MemoryEnv>
           <Cmp></Cmp>
           <Asm></Asm>
@@ -34,7 +34,7 @@
           <SLE66CMisc></SLE66CMisc>
           <SLE66AMisc></SLE66AMisc>
           <SLE66LinkerMisc></SLE66LinkerMisc>
-          <SFDFile>$$Device:ARMCM7_DP$Device\ARM\SVD\ARMCM7.svd</SFDFile>
+          <SFDFile>$$Device:ARMCM7$SVD\ARMCM7.svd</SFDFile>
           <bCustSvd>0</bCustSvd>
           <UseEnv>0</UseEnv>
           <BinPath></BinPath>
@@ -83,7 +83,7 @@
           <AfterMake>
             <RunUserProg1>0</RunUserProg1>
             <RunUserProg2>0</RunUserProg2>
-            <UserProg1Name>E:\keil\Keil_v5\ARM\ARMCC\bin\fromelf.exe --bin --output  ./Objects/Jupiter.bin ./Objects/Jupiter.axf</UserProg1Name>
+            <UserProg1Name></UserProg1Name>
             <UserProg2Name></UserProg2Name>
             <UserProg1Dos16Mode>0</UserProg1Dos16Mode>
             <UserProg2Dos16Mode>0</UserProg2Dos16Mode>
@@ -341,7 +341,7 @@
               <MiscControls>--library_interface=armcc --library_type=standardlib --diag_suppress=66,1296,186</MiscControls>
               <Define>__DCACHE_PRESENT</Define>
               <Undefine></Undefine>
-              <IncludePath>.\User\Inc;.\MidDriver\INC;..\..\0_Library\CMSIS\Include;..\..\0_Library\Device\SkyRelay\SKY32B750\Include;..\..\0_Library\StdDriver\Include;..\..\0_Library\StdDriver\Include\Can;.\App\Inc</IncludePath>
+              <IncludePath>.\User\Inc;.\MidDriver\INC;..\0_Library\CMSIS\Include;..\0_Library\Device\SkyRelay\SKY32B750\Include;..\0_Library\StdDriver\Include;..\0_Library\StdDriver\Include\Can;.\App\Inc</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -388,7 +388,7 @@
             <File>
               <FileName>startup_SKY32B750.s</FileName>
               <FileType>2</FileType>
-              <FilePath>..\..\0_Library\Device\SkyRelay\SKY32B750\Source\ARM\startup_SKY32B750.s</FilePath>
+              <FilePath>..\0_Library\Device\SkyRelay\SKY32B750\Source\ARM\startup_SKY32B750.s</FilePath>
             </File>
           </Files>
         </Group>
@@ -398,7 +398,7 @@
             <File>
               <FileName>system_SKY32B750.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\Device\SkyRelay\SKY32B750\Source\system_SKY32B750.c</FilePath>
+              <FilePath>..\0_Library\Device\SkyRelay\SKY32B750\Source\system_SKY32B750.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -408,52 +408,52 @@
             <File>
               <FileName>delay.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\delay.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\delay.c</FilePath>
             </File>
             <File>
               <FileName>mpu.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\mpu.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\mpu.c</FilePath>
             </File>
             <File>
               <FileName>pinmux.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\pinmux.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\pinmux.c</FilePath>
             </File>
             <File>
               <FileName>usci.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\usci.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\usci.c</FilePath>
             </File>
             <File>
               <FileName>dma.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\dma.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\dma.c</FilePath>
             </File>
             <File>
               <FileName>wdt.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\wdt.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\wdt.c</FilePath>
             </File>
             <File>
               <FileName>fadc.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\fadc.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\fadc.c</FilePath>
             </File>
             <File>
               <FileName>efc.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\efc.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\efc.c</FilePath>
             </File>
             <File>
               <FileName>gpio.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\gpio.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\gpio.c</FilePath>
             </File>
             <File>
               <FileName>rtc.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\0_Library\StdDriver\Source\rtc.c</FilePath>
+              <FilePath>..\0_Library\StdDriver\Source\rtc.c</FilePath>
             </File>
           </Files>
         </Group>

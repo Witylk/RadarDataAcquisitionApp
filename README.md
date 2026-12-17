@@ -1,63 +1,52 @@
-# 基于 FMCW 雷达的非接触式生命体征监测系统 
+# 基于 FMCW 毫米波雷达的非接触式呼吸与心跳监测
 
-本项目实现了一套**非接触式（Non-contact）**的生理信号监测系统。通过毫米波雷达采集人体胸腔微动信号，利用 MATLAB 上位机进行实时信号处理，成功分离出**呼吸（Respiration）**和**心跳（Heartbeat）**波形，并实时计算呼吸率（RPM）和心率（BPM）。
+本项目用 SKY32B750 与 RC6011C-AIP 采集人体胸前微动。板卡通过串口输出复数距离谱，MATLAB 从目标所在距离单元的相位变化中提取呼吸和心跳波形，显示目标距离、呼吸率及心率。结果用于学习和实验。
 
-## 1. 核心功能与算法 (Core Features)
+## 文档导航
 
-本项目不仅仅是数据采集，核心在于对雷达回波的**相位（Phase）**进行深度处理：
+| 范围 | 动手操作 | 理解原理 |
+| --- | --- | --- |
+| 整套系统 | 本页快速上手 | [系统架构与测量原理](Intro.md) |
+| 雷达板 | [环境配置与烧录](MCU_Firmware/README.md) | [采样、FFT 与串口协议](MCU_Firmware/Intro.md) |
+| MATLAB | [采集、录制与回放](RadarProject/README.md) | [从距离谱到呼吸率和心率](RadarProject/Intro.md) |
 
-* **❤️ 心跳监测 (Heart Rate Monitoring)**
-    * **原理**：提取雷达中频信号的相位变化，检测由心脏跳动引起的微米级胸壁位移。
-    * **处理**：应用带通滤波器（0.8Hz - 2.0Hz）分离心跳分量。
-    * **输出**：实时心跳波形图 + 心率数值 (**BPM** - Beats Per Minute)。
+维护时参阅[更新记录](CHANGELOG.md)和[开发约定](AGENTS.md)。
 
-* **🫁 呼吸监测 (Respiration Monitoring)**
-    * **原理**：检测由呼吸引起的胸腔起伏（毫米级）。
-    * **处理**：应用带通滤波器（0.1Hz - 0.5Hz）分离呼吸分量。
-    * **输出**：实时呼吸波形图 + 呼吸率数值 (**RPM** - Respirations Per Minute)。
+## 复现实验需要什么
 
-* **⚡ 实时信号处理流程**
-    1. **DC 去除**：消除静态杂波干扰。
-    2. **相位提取 (Phase Extraction)**：从 FFT 峰值点提取相位信息。
-    3. **相位解缠 (Phase Unwrapping)**：解决相位突变问题，还原真实位移曲线。
-    4. **数字滤波 (Digital Filtering)**：设计 IIR/FIR 滤波器分离呼吸和心跳频段。
+- **离线回放**只需 MATLAB、相关工具箱和随附样例。本机验证环境为 Windows、MATLAB R2025a，工具箱检查见[上位机指南](RadarProject/README.md)。
+- **实时采集**还需配套 4T4R 雷达板、供电和 CP210x USB 串口连接。先确认设备管理器中的 COM 编号，再打开串口并点击「开始采集」。
+- **更新固件**另需 J-Link、Keil µVision 5、器件支持包和配套 Flash 算法。只做回放或板卡已能输出匹配数据时可跳过。
 
-## 2. 系统架构 (System Architecture)
+## 从哪里开始
 
-### 下位机 (KeilV)
-* **工程路径**：`MCU_Firmware/`
-* **功能**：控制雷达前端，通过定时器触发 ADC 高速采样，利用 DMA 将原始 I/Q 信号或中频信号通过串口透传至上位机。
-* **关键技术**：ADC + DMA + High Speed UART。
+| 手头的条件 | 操作 |
+| --- | --- |
+| 没有硬件，想先看算法 | 在 MATLAB 中把当前目录切换到 [RadarProject](RadarProject/)，运行 `player = PlaybackSystem();`，选择 `test1.mat` 并开始回放。 |
+| 雷达已使用本项目的呼吸固件 | 直接按[上位机说明](RadarProject/README.md)运行 `app = RunSystem();`，选择 CP210x 对应的 COM 口，波特率设为 **921600**。 |
+| 新板卡，或当前运行 DataSample_USB3.0 | 按[烧录指南](MCU_Firmware/README.md)配置 J-Link 和 Flash 算法，打开 [Jupiter.uvprojx](MCU_Firmware/keilV_project/Jupiter.uvprojx)，直接执行 **Flash → Download**。已附带 AXF，首次使用无需运行脚本或编译。下载会覆盖板卡原固件。 |
+| 需要修改雷达采集参数 | 完整保留 [MCU_Firmware](MCU_Firmware/) 目录，再打开其中的 [Keil 工程](MCU_Firmware/keilV_project/Jupiter.uvprojx)。 |
 
-### 上位机 (MATLAB App Designer)
-* **源码路径**：`PC_Software/RadarDataAcquisitionApp.m`
-* **功能**：串口接收 -> 缓冲队列 -> 复杂算法解算 -> 界面波形绘制。
+## 快速排查
 
-## 3. 快速开始 (Quick Start)
+先用 `test1.mat` 验证 MATLAB 环境。回放正常但实时距离像不动时，按顺序核对端口占用、921600 波特率和[固件类型](MCU_Firmware/README.md)。距离像在动但读数为 `--` 时，先保持静止，等待约 30 秒，再检查波峰和目标位置。
 
-### 硬件准备与烧录
-1.  将 `Tools/` 目录下的 **`KY32B750_Flash.flm`** 复制到 Keil 安装目录的 Flash 文件夹中（必做！）。
-2.  使用 J-Link/ST-Link 连接开发板，打开 `MCU_Firmware/Jupiter.uvprojx` 编译并下载。
+## 项目分工
 
-### 软件运行
-1.  连接开发板 USB 到电脑。
-2.  运行 MATLAB，打开 `PC_Software/RadarDataAcquisitionApp.m`。
-3.  设置串口（与连接设备串口保持一致），点击 **打开串口** 后点击 **开始采集** 。
-4.  **重要操作**：
-    * 请将雷达正对胸口（距离 0.5m 左右效果最佳）。
-    * 保持静止（避免身体大幅晃动干扰微弱的心跳信号）。
-    * 等待几秒钟，波形稳定后即可看到心跳和呼吸曲线。
+- **MCU_Firmware** 基于厂家呼吸演示工程，包含驱动、启动代码、Keil 工程、Flash 算法和预编译固件。整理版调整了工程路径和构建配置，保留原采集算法。
+- **RadarProject** 包含 MATLAB 串口接收、滑动窗口处理、目标定位、滤波、峰间隔估计、实时绘图、录制和回放。
+- **Assets** 保存原项目的[演示视频](Assets/demo_video.mp4)和界面截图。也可以[在线播放原演示](https://github.com/user-attachments/assets/64e1b53d-0e9a-41c5-b2b4-c402501811a8)。
 
-## 4. 运行效果展示
-### 1. MATLAB代码功能实现（当把开发板放在胸腔0.5m左右时且测量稳定时）
+## 实验界面
 
-![生命体征监测界面 - 稳定测量时](Assets/demo_picture1.png)
+雷达正对胸前，距离约 0.5 m。
 
-### 2. MATLAB代码功能实现（当把雷达放进盒子且测量稳定时)
+![近距离采集的距离像、呼吸及心跳波形](Assets/demo_picture1.png)
 
-![生命体征监测界面 - 稳定测量时](Assets/demo_picture2.png)
+雷达放入盒中时的实验记录。
 
-代码更新后（将原代码分割成几个子文件，便于调节参数），视频展示如下:
+![盒内雷达的采集界面](Assets/demo_picture2.png)
 
-https://github.com/user-attachments/assets/64e1b53d-0e9a-41c5-b2b4-c402501811a8
+## 复现与分发
 
+本地整理版基于原仓库 `d2f88ba`。使用者已在原验证工程上确认实时采集。整理后的工程经过独立目录重编译，HEX 和 BIN 与验证版一致。发布或转交前请查看[授权与第三方组件说明](LICENSE)。

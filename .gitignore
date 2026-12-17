@@ -12,5 +12,19 @@
 *.iex
 *.build_log.htm
 Objects/
+# Ship just the prebuilt AXF in the Keil output folder.
+!/MCU_Firmware/keilV_project/Objects/
+/MCU_Firmware/keilV_project/Objects/*
+!/MCU_Firmware/keilV_project/Objects/Jupiter.axf
 Listings/
 RTE/
+# Per-user Keil state and logs
+*.uvguix.*
+*.uvgui.*
+JLinkLog.txt
+JLinkSettings.ini
+*.asv
+*.m~
+/RadarProject/*.mat
+!/RadarProject/test1.mat
+!/MCU_Firmware/Firmware/Jupiter.axf

@@ -1,2 +1,9 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+MCU_Firmware/Firmware/* -text
+*.axf binary
+*.flm binary
+*.lib binary
+*.mat binary
+MCU_Firmware/0_Library/** -text
