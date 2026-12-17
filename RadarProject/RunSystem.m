@@ -8,7 +8,8 @@ classdef RunSystem < handle
         
         % 录制相关
         IsRecording = false % 是否正在录制
-        RecordingData       % 专门用于存储录制片段的数据
+        RecordingData
+        SavePending = false
     end
     
     methods
@@ -22,10 +23,11 @@ classdef RunSystem < handle
             obj.initRecordingData();
             
             % 2. 绑定回调
+            obj.View.btnRefreshPorts.ButtonPushedFcn = @obj.refreshPorts;
+            obj.refreshPorts();
             obj.View.btnOpenPort.ButtonPushedFcn = @obj.onOpenPort;
             obj.View.btnStartAcq.ButtonPushedFcn = @obj.onStartStop;
             
-            % 【改动】绑定保存按钮到新的 Toggle 逻辑
             obj.View.btnSaveData.ButtonPushedFcn = @obj.onToggleSave;
             
             obj.View.efWindowLen.ValueChangedFcn = @obj.onWindowLenChanged;
@@ -47,40 +49,77 @@ classdef RunSystem < handle
         
         % --- 回调实现 ---
         
+        function refreshPorts(obj,~,~)
+            if ~isempty(obj.Driver.scom), return; end
+            ports = strings(1,0);
+            try
+                ports = core.SerialDriver.availablePorts();
+            catch ME
+                warning('Radar:PortList','请手动输入串口。%s',ME.message);
+            end
+            box = obj.View.ddPort;
+            box.Items = cellstr(ports);
+            if isempty(ports)
+                box.Value = '';
+            else
+                box.Value = char(ports(1));
+            end
+        end
+
+        function setPortLocked(obj,locked)
+            obj.View.ddPort.Enable = ~locked;
+            obj.View.btnRefreshPorts.Enable = ~locked;
+        end
+
         function onOpenPort(obj, ~, ~)
-            if strcmp(obj.View.btnOpenPort.Text, '打开串口')
-                ok = obj.Driver.open(obj.View.ddPort.Value, obj.View.ddBaudRate.Value);
+            if isempty(obj.Driver.scom)
+                port = strtrim(obj.View.ddPort.Value);
+                if ispc, port = upper(port); end
+                if isempty(port) || (ispc && isempty(regexp(port,'^COM[1-9][0-9]*$','once')))
+                    obj.notifyUser('请刷新或手动输入有效串口号，例如 COM8。','提示');
+                    return
+                end
+                obj.View.ddPort.Value = port;
+                obj.setPortLocked(true);
+                obj.View.btnOpenPort.Enable = 'off';
+                ok = obj.Driver.open(port);
+                obj.View.btnOpenPort.Enable = 'on';
                 if ok
                     obj.View.btnOpenPort.Text = '关闭串口';
-                    uialert(obj.View.UIFigure, ['成功打开 ' obj.View.ddPort.Value], '提示', 'Icon', 'success');
+                    obj.notifyUser(['成功打开 ' port],'提示','Icon','success');
                 else
-                    uialert(obj.View.UIFigure, '打开串口失败', '错误', 'Icon', 'error');
+                    obj.setPortLocked(false);
+                    obj.notifyUser(['无法打开 ' port '，请检查连接及端口占用。'],'错误','Icon','error');
                 end
             else
                 obj.onStop();
                 obj.Driver.close();
+                obj.setPortLocked(false);
                 obj.View.btnOpenPort.Text = '打开串口';
             end
         end
-        
+
         function onStartStop(obj, ~, ~)
             if ~obj.IsRunning
                 if isempty(obj.Driver.scom)
-                    uialert(obj.View.UIFigure, '请先打开串口', '提示', 'Icon', 'warning');
+                    obj.notifyUser( '请先打开串口', '提示', 'Icon', 'warning');
                     return;
                 end
                 
+                if obj.SavePending, return; end
+                try
+                    obj.Driver.resetInput();
+                catch ME
+                    obj.onDisconnect(ME);
+                    return
+                end
                 obj.Processor.init();
-                
-                % 采集开始不代表录制开始，所以这里不重置 RecordingData
-                % 也不设置 IsRecording = true
-                
                 obj.IsRunning = true;
                 obj.View.btnStartAcq.Text = '停止采集';
                 
                 if ~isempty(obj.Timer), delete(obj.Timer); end
                 obj.Timer = timer('ExecutionMode', 'fixedRate', ...
-                    'Period', 0.1, 'TimerFcn', @obj.mainLoop);
+                    'Period', round(obj.Processor.frametime,3), 'TimerFcn', @obj.mainLoop);
                 start(obj.Timer);
             else
                 obj.onStop();
@@ -100,30 +139,29 @@ classdef RunSystem < handle
             end
             if ~isempty(obj.Timer), stop(obj.Timer); delete(obj.Timer); end
             obj.Timer = [];
+            obj.updateRecordingControls();
         end
         
         function mainLoop(obj, ~, ~)
-            % 1. 读数据
-            [byte_FFT, ok] = obj.Driver.readFrame();
-            if ~ok, return; end
-            
-            % 2. 处理数据
-            res = obj.Processor.process(byte_FFT);
-            
-            % 3. 【核心改动】仅在录制状态下保存数据
-            if obj.IsRecording
-                obj.RecordingData.timestamps(end+1) = datetime('now');
-                obj.RecordingData.distances(end+1) = res.distance;
-                obj.RecordingData.fft_data(end+1, :) = res.data_FFT;
-                
-                % 简单处理相位数据尺寸匹配问题
-                if size(obj.RecordingData.phase_data, 2) ~= length(res.breath_wave)
-                     % 如果窗口变了，不做复杂处理，直接忽略或截断，防止报错
-                else
-                    obj.RecordingData.phase_data(end+1, :) = res.breath_wave;
+            if ~obj.IsRunning, return; end
+            try
+                frames = obj.Driver.readFrames();
+            catch ME
+                obj.onDisconnect(ME);
+                return
+            end
+            if isempty(frames), return; end
+            % 同批完整帧全部按序处理，界面只绘制最后一帧。
+            for k = 1:size(frames,1)
+                res = obj.Processor.process(frames(k,:));
+                if obj.IsRecording
+                    obj.RecordingData.timestamps(end+1) = datetime('now');
+                    obj.RecordingData.distances(end+1) = res.distance;
+                    obj.RecordingData.fft_data(end+1,:) = res.data_FFT;
+                    obj.RecordingData.phase_data(end+1,:) = res.breath_wave;
                 end
             end
-            
+
             % 4. 更新 UI
             obj.View.lblPosition.Text = sprintf('%.1f', res.distance * 100);
             obj.View.lblBreathValue.Text = res.breath_str;
@@ -145,78 +183,96 @@ classdef RunSystem < handle
             grid(obj.View.axTimeWaveform, 'on');
         end
         
-        function onWindowLenChanged(obj, src, ~)
-            newLen = src.Value;
-            obj.View.efWindowLen.Value = newLen;
-            obj.View.spWindowLen.Value = newLen;
-            
-            if obj.IsRunning
-                obj.Processor.updateWindow(newLen);
-                xlim(obj.View.axTimeWaveform, [0 newLen]);
-                xlim(obj.View.axHeartWaveform, [0 newLen]);
-                
-                % 如果正在录制，改变窗长可能会导致 phase_data 维度不一致
-                % 建议停止录制或重置 buffer，这里简单处理：重置录制buffer以防报错
-                if obj.IsRecording
-                    uialert(obj.View.UIFigure, '录制中改变窗长，录制已重置！', '警告');
-                    obj.initRecordingData();
-                end
-            end
+        function onDisconnect(obj,ME)
+            obj.onStop();
+            obj.Driver.close();
+            obj.setPortLocked(false);
+            obj.View.btnOpenPort.Text = '打开串口';
+            obj.notifyUser(['串口读取失败，请重新连接。' ME.message],'串口异常');
         end
-        
-        % --- 【新功能】开始/停止保存 ---
-        function onToggleSave(obj, ~, ~)
-            if ~obj.IsRecording
-                % === 开始录制 ===
-                obj.IsRecording = true;
-                obj.View.btnSaveData.Text = '结束保存';
-                obj.View.btnSaveData.BackgroundColor = [1 0.6 0.6]; % 变红提示
-                
-                % 清空缓存，准备开始记录新的一段
-                obj.initRecordingData();
-                % 确保 phase_data 宽度匹配当前 Processor 设置
-                obj.RecordingData.phase_data = zeros(0, obj.Processor.WindSize);
-                
-                % 提示
-                disp('开始录制数据...');
-            else
-                % === 停止录制并保存 ===
-                obj.IsRecording = false;
-                obj.View.btnSaveData.Text = '开始保存';
-                obj.View.btnSaveData.BackgroundColor = [0.96 0.96 0.96]; % 恢复颜色
-                
-                % 执行保存
+
+        function onWindowLenChanged(obj,src,~)
+            if ~obj.IsRecording && ~obj.SavePending
+                obj.Processor.updateWindow(src.Value);
+            end
+            seconds = obj.Processor.WindSize / obj.Processor.FS;
+            obj.View.efWindowLen.Value = seconds;
+            obj.View.spWindowLen.Value = seconds;
+            xlim(obj.View.axTimeWaveform,[0 seconds]);
+            xlim(obj.View.axHeartWaveform,[0 seconds]);
+        end
+
+        function onToggleSave(obj,~,~)
+            if obj.SavePending
                 obj.saveToFile();
-                disp('录制结束并保存。');
-            end
-        end
-        
-        function saveToFile(obj)
-            try
-                fname = obj.View.efFileName.Value;
-                if ~endsWith(fname, '.mat'), fname = [fname, '.mat']; end
-                
-                data = obj.RecordingData;
-                
-                % 如果没录到数据
-                if isempty(data.timestamps)
-                    uialert(obj.View.UIFigure, '没有录制到任何数据', '提示');
-                    return; 
+            elseif obj.IsRecording
+                obj.IsRecording = false;
+                if isempty(obj.RecordingData.timestamps)
+                    obj.notifyUser('没有录制到任何数据','提示');
+                else
+                    obj.RecordingData.label = obj.View.efLabel.Value;
+                    a = obj.Processor;
+                    obj.RecordingData.parameters = struct('FS',a.FS,'Rres',a.Rres, ...
+                        'Range',a.Range,'WindSize',a.WindSize);
+                    obj.SavePending = true;
+                    obj.saveToFile();
                 end
-                
-                data.label = obj.View.efLabel.Value;
-                data.parameters.FS = obj.Processor.FS;
-                data.parameters.Rres = obj.Processor.Rres;
-                data.parameters.WindSize = obj.Processor.WindSize;
-                data.parameters.Range = obj.Processor.Range;
-                
-                save(fname, 'data');
-                uialert(obj.View.UIFigure, ['成功保存 ' num2str(length(data.timestamps)) ' 帧数据到: ' fname], '成功', 'Icon', 'success');
-            catch ME
-                uialert(obj.View.UIFigure, ['保存失败: ' ME.message], '错误', 'Icon', 'error');
+            elseif obj.IsRunning
+                obj.initRecordingData();
+                obj.IsRecording = true;
+            else
+                obj.notifyUser('请先开始采集','提示');
+            end
+            obj.updateRecordingControls();
+        end
+
+        function updateRecordingControls(obj)
+            locked = obj.IsRecording || obj.SavePending;
+            obj.View.efWindowLen.Enable = ~locked;
+            obj.View.spWindowLen.Enable = ~locked;
+            obj.View.btnStartAcq.Enable = obj.IsRunning || ~obj.SavePending;
+            btn = obj.View.btnSaveData;
+            if obj.IsRecording
+                btn.Text = '结束保存';
+                btn.BackgroundColor = [1 0.6 0.6];
+            elseif obj.SavePending
+                btn.Text = '重试保存';
+                btn.BackgroundColor = [1 0.8 0.4];
+            else
+                btn.Text = '开始保存';
+                btn.BackgroundColor = [0.96 0.96 0.96];
             end
         end
-        
+
+        function saveToFile(obj)
+            if ~obj.SavePending, return; end
+            fname = strtrim(obj.View.efFileName.Value);
+            try
+                if isempty(fname), error('请输入文件名。'); end
+                if ~endsWith(fname,'.mat','IgnoreCase',true), fname = [fname '.mat']; end
+                if isfile(fname) || isfolder(fname)
+                    error('文件名已存在，请更换文件名。');
+                end
+                data = obj.RecordingData;
+                save(fname,'data');
+            catch ME
+                obj.notifyUser( ...
+                    ['数据仍在内存中，请修改路径或文件名并重试。' ME.message],'保存失败');
+                return
+            end
+            obj.SavePending = false;
+            obj.notifyUser(sprintf('已保存 %d 帧到 %s', ...
+                numel(data.timestamps),fname),'成功','Icon','success');
+        end
+
+        function notifyUser(obj,message,title,varargin)
+            if strcmp(obj.View.UIFigure.Visible,'on')
+                uialert(obj.View.UIFigure,message,title,varargin{:});
+            else
+                disp(message);
+            end
+        end
+
         function onResetView(obj, ~, ~)
             xlim(obj.View.axHeartWaveform, [0 obj.View.efWindowLen.Value]);
             ylim(obj.View.axHeartWaveform, [-5 5]);
@@ -228,6 +284,10 @@ classdef RunSystem < handle
         
         function onClose(obj, ~, ~)
             obj.onStop();
+            if obj.SavePending
+                obj.notifyUser('仍有未保存的数据，请先重试保存。','未关闭窗口');
+                return
+            end
             obj.Driver.close();
             delete(obj.View.UIFigure);
             delete(obj);

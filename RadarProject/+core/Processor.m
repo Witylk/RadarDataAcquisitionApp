@@ -13,128 +13,115 @@ classdef Processor < handle
         Hd_breath
         Hd_heart
         
-        % 平滑缓存
-        hr_buffer
-        br_buffer
     end
-    
+
     methods
-        function obj = Processor()
-            % 从配置加载参数
+        function obj = Processor(params)
+            if nargin == 0, params = struct(); end
+            validateattributes(params, {'struct'}, {'scalar'});
             cfg = config.Settings;
             obj.FS = cfg.FS;
             obj.Rres = cfg.Rres;
             obj.Range = cfg.Range;
-            obj.WindSize = cfg.WindSize;
-            
+            if isfield(params,'FS'), obj.FS = params.FS; end
+            if isfield(params,'Rres'), obj.Rres = params.Rres; end
+            if isfield(params,'Range') && ~isequal(double(params.Range),cfg.Range)
+                error('Radar:Range','录制文件的距离单元数与当前协议不一致。');
+            end
+            validateattributes(obj.FS, {'numeric'}, {'scalar','real','finite', ...
+                '>',2*max([cfg.BreathBand cfg.HeartBand]),'<=',1000});
+            validateattributes(obj.Rres, {'numeric'}, {'scalar','real','positive','finite'});
+            obj.FS = double(obj.FS);
+            obj.Rres = double(obj.Rres);
+            obj.WindSize = round(cfg.WindowSeconds * obj.FS);
+            if isfield(params,'WindSize'), obj.WindSize = params.WindSize; end
+            validateattributes(obj.WindSize, {'numeric'}, {'scalar','real','integer', ...
+                '>=',3,'<=',ceil(cfg.WindowLimits(2)*obj.FS)});
+            obj.WindSize = double(obj.WindSize);
             obj.init();
         end
-        
+
         function init(obj)
-            % 初始化逻辑
             obj.frametime = 1 / obj.FS;
-            obj.raxis = 0 : obj.Rres : obj.Range*obj.Rres - obj.Rres;
-            obj.taxis = 0 : obj.frametime : obj.WindSize*obj.frametime - obj.frametime;
-            
+            obj.raxis = (0:obj.Range-1) * obj.Rres;
+            obj.taxis = (0:obj.WindSize-1) * obj.frametime;
             obj.data_FFT_old = zeros(1, obj.Range);
             obj.fifo_ori = zeros(obj.WindSize, obj.Range);
             obj.fifo_mti = zeros(obj.WindSize, obj.Range);
-            
-            obj.hr_buffer = zeros(1, 10);
-            obj.br_buffer = zeros(1, 10);
-            
-            obj.Hd_breath = core.Filters.createBreathBPF();
-            obj.Hd_heart = core.Filters.createHeartBPF();
+            obj.Hd_breath = core.Filters.createBreathBPF(obj.FS);
+            obj.Hd_heart = core.Filters.createHeartBPF(obj.FS);
         end
-        
-        function updateWindow(obj, newLen)
-            obj.WindSize = newLen * obj.FS;
-            obj.taxis = 0 : obj.frametime : obj.WindSize*obj.frametime - obj.frametime;
-            obj.fifo_ori = zeros(obj.WindSize, obj.Range);
-            obj.fifo_mti = zeros(obj.WindSize, obj.Range);
+
+        function updateWindow(obj, seconds)
+            limits = config.Settings.WindowLimits;
+            validateattributes(seconds, {'numeric'}, ...
+                {'scalar','real','finite','>=',limits(1),'<=',limits(2)});
+            obj.WindSize = round(seconds * obj.FS);
+            obj.init();
         end
-        
+
         function res = process(obj, input_data)
-            % === 1. 数据源智能判断 (修复核心：用长度判断，更稳健) ===
-            % 如果输入是 1200 字节（不管是什么类型），说明是串口原始数据
-            if numel(input_data) == 1200
-                % 强制转为 uint8 再 typecast，确保万无一失
-                data_FFT_ori = typecast(uint8(input_data), 'single');
-                data_FFT = data_FFT_ori(1:150) + 1i * data_FFT_ori(151:end);
+            cfg = config.Settings;
+            input_data = reshape(input_data,1,[]);
+            if numel(input_data) == 8*obj.Range
+                v = typecast(uint8(input_data),'single');
+                data_FFT = v(1:obj.Range) + 1i*v(obj.Range+1:end);
+            elseif numel(input_data) == obj.Range
+                data_FFT = input_data;
             else
-                % 否则认为是回放的已处理数据
-                data_FFT = input_data; 
-                if size(data_FFT, 1) > size(data_FFT, 2)
-                    data_FFT = data_FFT.'; 
-                end
+                error('Radar:FrameSize','输入长度与距离谱及串口载荷均不匹配。');
             end
-            
-            % === 2. FIFO 更新 & MTI ===
-            % 这里就是报错的地方，上面 data_FFT 修正后，这里就变成 1x150 对 1x150 了
+
+            % 时间窗口与目标选择
             obj.fifo_ori(1:end-1, :) = obj.fifo_ori(2:end, :);
             obj.fifo_ori(end, :) = data_FFT; 
             
             obj.fifo_mti = abs(obj.fifo_ori - mean(obj.fifo_ori, 1));
             fifo_mti_sum = sum(obj.fifo_mti, 1);
             
-            % 限制搜索范围 1:75
-            [~, p] = max(fifo_mti_sum(1:75));
+            [~, p] = max(fifo_mti_sum(1:min(cfg.SearchBins,obj.Range)));
             distance = p * obj.Rres;
             
-            % === 3. 相位提取 & 滤波 ===
-            phase_breath = angle(obj.fifo_ori(:, p))';
-            phase_temp = [diff(unwrap(phase_breath)), 0];
-            
-            phase_breath_filtered = filter(obj.Hd_breath, phase_temp);
-            phase_heart_filtered = filter(obj.Hd_heart, phase_temp);
-            
-            % === 4. 绘图用的距离像 ===
+            % 相邻帧距离像独立于整窗定位结果
             data_FFT_mti = abs(data_FFT - obj.data_FFT_old);
             obj.data_FFT_old = data_FFT;
-            
-            % === 5. 全量计算呼吸心率 (保证回放一致性) ===
+
+            % 检峰与绘图共用同一组滤波输出
             full_phase_breath = angle(obj.fifo_ori(:, p))';
             full_phase_temp = [diff(unwrap(full_phase_breath)), 0];
             
             full_breath_filtered = filter(obj.Hd_breath, full_phase_temp);
             full_heart_filtered = filter(obj.Hd_heart, full_phase_temp);
             
-            % 呼吸率 (波峰间隔法)
+            b_rate = 0;
             breath_str = '--';
-            [pks, locs] = findpeaks(full_breath_filtered, 'MinPeakDistance', obj.FS * 2);
-            if length(locs(pks > 0.10)) >= 2
-                valid_locs = locs(pks > 0.10);
-                mean_interval = mean(diff(valid_locs)) / obj.FS;
-                if mean_interval > 0
-                    b_rate = 60 / mean_interval;
-                    breath_str = sprintf('%.1f', b_rate);
-                else
-                    b_rate = 0;
+            minGap = round(obj.FS * cfg.BreathPeakSeconds);
+            if numel(full_breath_filtered) > minGap
+                [pks, locs] = findpeaks(full_breath_filtered,'MinPeakDistance',minGap);
+                peaks = locs(pks > cfg.BreathThreshold);
+                if numel(peaks) >= 2
+                    b_rate = 60 / (mean(diff(peaks)) / obj.FS);
+                    breath_str = sprintf('%.1f',b_rate);
                 end
-            else
-                b_rate = 0;
             end
-            
-            % 心率 (波峰间隔法)
+
+            hr = 0;
             heart_str = '--';
-            skip = round(2 * obj.FS);
-            if length(full_heart_filtered) > skip
-                calc_data = full_heart_filtered(skip:end);
-                [~, locs_h] = findpeaks(calc_data, 'MinPeakDistance', floor(obj.FS*0.33), 'MinPeakHeight', 0.15);
-                if length(locs_h) >= 2
-                    hr = 60 / (mean(diff(locs_h)) / obj.FS);
-                    if hr >= 40 && hr <= 160
-                        heart_str = sprintf('%.0f', hr);
-                    else
-                        hr = 0;
+            skip = round(cfg.HeartSkipSeconds * obj.FS);
+            calc_data = full_heart_filtered(skip:end);
+            minGap = floor(obj.FS * cfg.HeartPeakSeconds);
+            if numel(calc_data) >= max(3,minGap+1) && max(calc_data) >= cfg.HeartThreshold
+                [~, peaks] = findpeaks(calc_data,'MinPeakDistance',minGap, ...
+                    'MinPeakHeight',cfg.HeartThreshold);
+                if numel(peaks) >= 2
+                    rate = 60 / (mean(diff(peaks)) / obj.FS);
+                    if rate >= cfg.HeartRateLimits(1) && rate <= cfg.HeartRateLimits(2)
+                        hr = rate;
+                        heart_str = sprintf('%.0f',hr);
                     end
-                else
-                    hr = 0;
                 end
-            else
-                hr = 0;
             end
-            
+
             % 打包结果
             res.distance = distance;
             res.data_FFT = data_FFT;

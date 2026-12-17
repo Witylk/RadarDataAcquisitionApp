@@ -5,7 +5,7 @@ classdef MainView < handle
         Tab1
         LeftPanel
         % 组件
-        cbDataCollection, lblPort, ddPort, btnOpenPort, lblBaudRate, ddBaudRate
+        cbDataCollection, lblPort, ddPort, btnOpenPort, btnRefreshPorts
         btnStartAcq, lblFileName, efFileName, btnSaveData, lblLabel, efLabel
         lblWindowLen, efWindowLen, spWindowLen
         lblTargetPos, lblPosition, lblUnit
@@ -22,6 +22,7 @@ classdef MainView < handle
         end
         
         function createComponents(obj)
+            cfg = config.Settings;
             obj.UIFigure = uifigure('Visible', 'off');
             obj.UIFigure.Position = [100 50 1200 750];
             obj.UIFigure.Name = 'Radar Data Acquisition';
@@ -46,19 +47,14 @@ classdef MainView < handle
             obj.lblPort.Text = '串口号';
             obj.ddPort = uidropdown(obj.LeftPanel);
             obj.ddPort.Position = [110 600 100 22];
-            obj.ddPort.Items = {'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9'};
-            obj.ddPort.Value = 'COM7';
-            obj.btnOpenPort = uibutton(obj.LeftPanel, 'push');
-            obj.btnOpenPort.Position = [220 600 100 22];
-            obj.btnOpenPort.Text = '打开串口';
-            
-            obj.lblBaudRate = uilabel(obj.LeftPanel);
-            obj.lblBaudRate.Position = [20 560 80 20];
-            obj.lblBaudRate.Text = '波特率';
-            obj.ddBaudRate = uidropdown(obj.LeftPanel);
-            obj.ddBaudRate.Position = [110 560 100 22];
-            obj.ddBaudRate.Items = {'9600', '19200', '38400', '57600', '115200', '921600'};
-            obj.ddBaudRate.Value = '921600';
+            obj.ddPort.Editable = 'on';
+            obj.ddPort.Items = {};
+            obj.ddPort.Placeholder = '选择或输入';
+            obj.ddPort.Tooltip = '选择可用串口，或输入端口号后按回车';
+            obj.btnRefreshPorts = uibutton(obj.LeftPanel,'push', ...
+                'Position',[220 600 100 22],'Text','刷新串口');
+            obj.btnOpenPort = uibutton(obj.LeftPanel,'push', ...
+                'Position',[110 560 100 22],'Text','打开串口');
             obj.btnStartAcq = uibutton(obj.LeftPanel, 'push');
             obj.btnStartAcq.Position = [220 560 100 22];
             obj.btnStartAcq.Text = '开始采集';
@@ -88,12 +84,13 @@ classdef MainView < handle
             obj.lblWindowLen.Text = '观测窗长(s)';
             obj.efWindowLen = uieditfield(obj.LeftPanel, 'numeric');
             obj.efWindowLen.Position = [110 440 170 22];
-            obj.efWindowLen.Value = 30;
+            obj.efWindowLen.Limits = cfg.WindowLimits;
+            obj.efWindowLen.Value = cfg.WindowSeconds;
             
             obj.spWindowLen = uispinner(obj.LeftPanel);
             obj.spWindowLen.Position = [290 440 30 22];
-            obj.spWindowLen.Value = 30;
-            obj.spWindowLen.Limits = [1 100];
+            obj.spWindowLen.Value = cfg.WindowSeconds;
+            obj.spWindowLen.Limits = cfg.WindowLimits;
             
             obj.lblTargetPos = uilabel(obj.LeftPanel);
             obj.lblTargetPos.Position = [20 340 100 30];
@@ -153,7 +150,7 @@ classdef MainView < handle
             xlabel(obj.axHeartWaveform, '时间/s');
             ylabel(obj.axHeartWaveform, '幅度');
             grid(obj.axHeartWaveform, 'on');
-            xlim(obj.axHeartWaveform, [0 30]);
+            xlim(obj.axHeartWaveform, [0 cfg.WindowSeconds]);
             ylim(obj.axHeartWaveform, [-5 5]);
             
             obj.axTimeWaveform = uiaxes(obj.RightTopPanel);
@@ -162,7 +159,7 @@ classdef MainView < handle
             xlabel(obj.axTimeWaveform, '时间/s');
             ylabel(obj.axTimeWaveform, '幅度');
             grid(obj.axTimeWaveform, 'on');
-            xlim(obj.axTimeWaveform, [0 30]);
+            xlim(obj.axTimeWaveform, [0 cfg.WindowSeconds]);
             ylim(obj.axTimeWaveform, [-5 5]);
             
             obj.btnResetTop = uibutton(obj.RightTopPanel, 'push');

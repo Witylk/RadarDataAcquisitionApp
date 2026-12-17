@@ -75,7 +75,7 @@ $$
 
 [SerialDriver.m](../RadarProject/+core/SerialDriver.m) 在**打开串口**时按顺序发送 `AT+STOP`、`AT+RESET`、`AT+START`，每条后等待约 0.5 秒。当前 [Usart_Protocol.c](keilV_project/User/Usart_Protocol.c) 中可以确认 RESET 触发看门狗复位，START 将 WorkMode 改为 1。尚未在这个版本中确认 STOP 的独立处理分支，不能单凭命令已发出就认定板卡停发。
 
-[RunSystem.m](../RadarProject/RunSystem.m) 在**开始采集**时启动 MATLAB 的定时器，每 0.1 秒尝试读取并处理一帧。停止采集主要停止电脑端定时器。串口能打开只表明电脑可以访问该端口，波形更新还需要收到匹配的完整数据帧。
+[RunSystem.m](../RadarProject/RunSystem.m) 在开始采集时清空积压字节，按 1/FS 周期（默认 0.1 秒）读取当前可用数据，一次可以处理多帧。停止采集主要停止电脑端定时器。串口能打开只表明电脑可以访问该端口，波形更新还需要收到匹配的完整帧。
 
 ## 3. 固件如何从多通道数据中选出 150 个复数？
 
@@ -118,9 +118,9 @@ imageSUM[i] = imagePart[2 * index];
 
 **1200 字节只是 FFT 载荷**，即 150 × 2 × 4。整帧长度为 1210 + L 字节。默认 `numTLV = 1` 时，`ProtocolSendPack()` 计算 L = 6 + 9 × 目标数。例如没有目标时仍有 1216 字节。
 
-这也解释了 `SerialDriver.readFrame()` 中几个容易混淆的数字。读完帧头后先检查 1208 字节，取出 1200 字节载荷，跳过 4 字节的两个标志，再读 4 字节长度，并消费余下 L 字节。当前程序会跳过附加数据，没有使用其中的点云结果来计算呼吸。
+`SerialDriver.readFrames()` 将本次收到的字节交给 `parseBytes`，保留半帧并校验两个标志、长度和附加包。附加包的前 6 字节依次为时间间隔（2）、TLV 数（1）、类型（1）、目标数（2）。当前支持 numTLV = 1、类型 1，目标数不超过固件数组上限 400 × 2。点云数据不参与呼吸计算。
 
-> 调试提示：串口是连续字节流，一次读取可能只得到半帧。当前代码读掉帧头后若剩余字节不足，会提前返回。遇到间歇丢帧时，检查缓冲区和帧同步逻辑；持续没有有效帧时，先确认串口、波特率和板卡固件。原始 ADC 采集版 DataSample_USB3.0 与这里的串口协议不同。
+> 调试提示：串口是连续字节流，一次读取可能只得到半帧。当前代码会缓存半帧并等待剩余字节。可用 `app.Driver.InvalidFrames` 查看非法帧头候选的数量。持续没有有效帧时，先确认串口、波特率和板卡固件。原始 ADC 采集版 DataSample_USB3.0 与这里的串口协议不同。
 
 ## 5. 为什么能在 5 cm 的距离单元里观察到亚毫米运动？
 
@@ -202,9 +202,9 @@ plot(t(2:end),diff(phi)); xlabel('时间 / s'); ylabel('相位差 / rad')
 
 | 想调整的内容 | 下位机入口 | 上位机联动项 |
 | --- | --- | --- |
-| 串口速度 | USART_Driver.c | MainView.m 可选波特率和实际打开端口时的设置 |
-| 帧周期 | ParamConfig.c、休眠与计时逻辑 | Settings.m 的 FS、实时与回放定时器、Filters.m 采样率 |
-| 输出距离单元数 | App_Func.c 的 RANGE_BIN、发送数组 | SerialDriver.m 字节数、Processor.m 拆分位置和搜索范围、Settings.m 的 Range |
+| 串口速度 | USART_Driver.c | Settings.m 的 BaudRate 固定为 921600，界面不提供切换 |
+| 帧周期 | ParamConfig.c、休眠与计时逻辑 | Settings.m 的 FS 同时用于实时定时与滤波，回放优先读取 MAT 中的 FS |
+| 输出距离单元数 | App_Func.c 的 RANGE_BIN、发送数组 | Settings.m 的 Range 和 SearchBins、旧 MAT 文件兼容性 |
 | 多通道或多 Chirp | App_Func.c 的 j、m 和缓存布局 | 串口带宽、帧结构、记录维度和回放解码 |
 | 距离标尺 | RF_SPI_Config.c、BB_Config.c、FFT 配置 | Rres、距离轴、目标位置换算 |
 
