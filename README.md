@@ -35,19 +35,19 @@
 
 - **MCU_Firmware** 基于厂家呼吸演示工程，包含驱动、启动代码、Keil 工程、Flash 算法和预编译固件。整理版调整了工程路径和构建配置，保留原采集算法。
 - **RadarProject** 包含 MATLAB 串口接收、滑动窗口处理、目标定位、滤波、峰间隔估计、实时绘图、录制和回放。
-- **Assets** 保存原项目的[演示视频](Assets/demo_video.mp4)和界面截图。也可以[在线播放原演示](https://github.com/user-attachments/assets/64e1b53d-0e9a-41c5-b2b4-c402501811a8)。
+- **Assets** 保存原项目的[演示视频](Assets/demo_video.mp4)和当前版本的采集、回放截图。也可以[在线播放原演示](https://github.com/user-attachments/assets/64e1b53d-0e9a-41c5-b2b4-c402501811a8)。
 
 录制时窗长锁定，同名文件需改名重试。回放会读取历史采集参数。离线测试与使用步骤见[上位机指南](RadarProject/README.md)。
 
 ## 实验界面
 
-雷达正对胸前，距离约 0.5 m。
+**实时采集**　通过 COM8 接收雷达数据，显示最近 30 秒的心跳与呼吸波形。
 
-![近距离采集的距离像、呼吸及心跳波形](Assets/demo_picture1.png)
+![实时采集界面，显示目标距离 55 cm、心跳与呼吸波形及单帧距离像](Assets/demo_picture1.png)
 
-雷达放入盒中时的实验记录。
+**离线回放**　加载本地录制的 `normal_test1.mat`，图中已回放至第 409 帧。
 
-![盒内雷达的采集界面](Assets/demo_picture2.png)
+![离线回放界面，显示回放进度、目标位置及生命体征估计结果](Assets/demo_picture2.png)
 
 ## 复现与分发
 
